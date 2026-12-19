@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% block n2 %}nav-on{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1 class="h1">Riwayat Surat Jalan</h1>
+    <p class="sub">Telusuri surat jalan kurang kirim berdasarkan toko, nomor dokumen, atau rentang tanggal.</p>
+  </div>
+  <p class="meta-text">{{ total }} Catatan</p>
+</section>
+<section class="card">
+  <form method="get" class="filter-grid">
+    <label class="lbl">Pencarian<input type="search" name="q" value="{{ q }}" placeholder="Cari kode / nama toko / nomor SJ" class="field"></label>
+    <div class="lbl">Dari Tanggal
+      {% let dp_name = "dari" %}{% let dp_value = dari.as_str() %}{% let dp_default = "" %}{% let dp_required = false %}{% let dp_label = "Dari Tanggal" %}{% let dp_ph = "Semua tanggal" %}{% include "datepicker.html" %}
+    </div>
+    <div class="lbl">Sampai Tanggal
+      {% let dp_name = "sampai" %}{% let dp_value = sampai.as_str() %}{% let dp_default = "" %}{% let dp_required = false %}{% let dp_label = "Sampai Tanggal" %}{% let dp_ph = "Semua tanggal" %}{% include "datepicker.html" %}
+    </div>
+    <button class="btn btn-primary">Cari</button>
+  </form>
+</section>
+<div class="table-shell">
+<table>
+  <thead>
+    <tr>
+      <th class="th">Tgl Kirim</th>
+      <th class="th">Toko</th>
+      <th class="th">No. SJ</th>
+      <th class="th">Lampiran BA</th>
+      <th class="th text-right">Aksi</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for r in rows %}
+  <tr class="data-row">
+    <td class="td mono whitespace-nowrap">{{ r.tanggal_kirim.format("%d/%m/%Y") }}</td>
+    <td class="td" style="min-width: 200px;"><span class="mono" style="font-weight: 600;">{{ r.kode }}</span> <span style="color: var(--text-muted); margin: 0 4px;" aria-hidden="true">·</span> <span>{{ r.nama }}</span></td>
+    <td class="td mono whitespace-nowrap">{{ r.nomor }}</td>
+    <td class="td"><a href="/sj/{{ r.id }}/file" target="_blank" data-meta="{{ r.nomor }} · {{ r.nama }}" data-file="{{ r.file_asli }}" data-gambar="{{ r.gambar() }}" class="lihat link-action">{% include "icons/description.svg" %}Lihat</a></td>
+    <td class="td text-right"><form method="post" action="/sj/{{ r.id }}/hapus" class="hapus-form" data-nomor="{{ r.nomor }}"><button type="button" class="btn btn-danger hapus-btn">Hapus</button></form></td>
+  </tr>
+  {% else %}
+  <tr>
+    <td colspan="5" class="empty-cell">
+      <div class="empty-inner">
+        {% include "icons/folder_open.svg" %}
+        <span>Belum ada data surat jalan yang sesuai.</span>
+        <a href="/" class="btn btn-primary" style="margin-top: 6px;">Input Surat Jalan Baru</a>
+      </div>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<nav aria-label="Paginasi" class="pagination-bar">
+  <p class="sub mono">Menampilkan {{ rows.len() }} dari {{ total }} surat jalan · halaman {{ page }}</p>
+  <div class="pagination-actions">
+  {% if page > 1 %}<a class="btn" href="?q={{ q|urlencode }}&dari={{ dari|urlencode }}&sampai={{ sampai|urlencode }}&page={{ page - 1 }}">← Sebelumnya</a>{% endif %}
+  {% if ada_lanjut %}<a class="btn" href="?q={{ q|urlencode }}&dari={{ dari|urlencode }}&sampai={{ sampai|urlencode }}&page={{ page + 1 }}">Berikutnya →</a>{% endif %}
+  </div>
+</nav>
+<dialog id="modal" class="glass-modal">
+  <div class="modal-stack">
+    <div class="modal-head">
+      <div>
+        <h2 class="h2">Pratinjau Lampiran BA</h2>
+        <p id="meta" class="mono meta-text"></p>
+      </div>
+      <form method="dialog"><button class="btn btn-icon-only" aria-label="Tutup">{% include "icons/close.svg" %}</button></form>
+    </div>
+    <img id="foto" alt="Foto berita acara" class="modal-img">
+    <p id="berkas" class="sub break-all" style="text-align: center;"></p>
+    <a id="buka" target="_blank" class="btn btn-primary">{% include "icons/open_in_new.svg" %}Buka Dokumen</a>
+  </div>
+</dialog>
+<dialog id="hapus-modal" class="glass-modal" style="width: min(26rem, 92vw);">
+  <div class="modal-stack">
+    <div class="modal-head">
+      <div>
+        <h2 class="h2">Hapus Surat Jalan?</h2>
+        <p id="hapus-info" class="sub" style="margin-top: 4px;">Data ini beserta lampirannya akan dihapus permanen.</p>
+      </div>
+      <form method="dialog"><button class="btn btn-icon-only" aria-label="Batal">{% include "icons/close.svg" %}</button></form>
+    </div>
+    <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px;">
+      <form method="dialog"><button class="btn">Batal</button></form>
+      <button type="button" id="hapus-konfirmasi" class="btn btn-danger-solid">Hapus Data</button>
+    </div>
+  </div>
+</dialog>
+<script>
+const $ = id => document.getElementById(id);
+document.querySelectorAll('a.lihat').forEach(a => a.addEventListener('click', ev => {
+  if (!$('modal').showModal) return;
+  ev.preventDefault();
+  const gambar = a.dataset.gambar === 'true';
+  $('meta').textContent = a.dataset.meta;
+  $('berkas').textContent = a.dataset.file;
+  $('foto').classList.toggle('hidden', !gambar);
+  if (gambar) $('foto').src = a.href; else $('foto').removeAttribute('src');
+  $('buka').href = a.href;
+  $('modal').showModal();
+}));
+let targetHapusForm = null;
+document.querySelectorAll('.hapus-btn').forEach(btn => btn.addEventListener('click', () => {
+  targetHapusForm = btn.closest('form');
+  const nomor = targetHapusForm?.dataset.nomor || '';
+  $('hapus-info').textContent = nomor
+    ? `Surat jalan ${nomor} beserta lampirannya akan dihapus permanen.`
+    : 'Data ini beserta lampirannya akan dihapus permanen.';
+  if ($('hapus-modal').showModal) {
+    $('hapus-modal').showModal();
+  } else if (targetHapusForm) {
+    targetHapusForm.submit();
+  }
+}));
+$('hapus-konfirmasi').addEventListener('click', () => {
+  if (targetHapusForm) targetHapusForm.submit();
+});
+</script>
+{% endblock %}

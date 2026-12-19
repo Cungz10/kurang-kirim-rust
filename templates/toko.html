@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block n3 %}nav-on{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1 class="h1">Master Toko</h1>
+    <p class="sub">Tambahkan daftar toko secara massal dari Excel atau perbarui kode, nama, dan status aktif toko.</p>
+  </div>
+  <p class="meta-text">{{ total }} Toko</p>
+</section>
+<div class="grid-12">
+  <article class="card lg-span-5">
+    <div class="card-head">
+      <h2 class="h2">Tambah Toko Massal</h2>
+      <p class="sub">Satu baris satu toko. Bisa copy-paste 2 kolom langsung dari Excel.</p>
+    </div>
+    <form method="post" action="/toko" style="display: flex; flex-direction: column; gap: 16px;">
+      <label class="lbl">Daftar Kode &amp; Nama Toko
+        <textarea name="data" rows="6" required placeholder="T001,Toko Contoh Satu&#10;T002,Toko Contoh Dua" class="field mono"></textarea>
+        <span class="hint">Kode yang sudah ada akan diperbarui namanya.</span>
+      </label>
+      <button class="btn btn-primary" style="align-self: flex-end;">{% include "icons/playlist_add.svg" %}Simpan Toko</button>
+    </form>
+  </article>
+  <article class="card lg-span-7">
+    <div class="card-head-row">
+      <h2 class="h2">Daftar Toko</h2>
+      <span class="meta-text">Halaman {{ page }} / {{ pages }}</span>
+    </div>
+    <form method="get" action="/toko" style="display: flex; gap: 8px;">
+      <input type="search" name="q" value="{{ q }}" placeholder="Cari kode / nama toko" aria-label="Cari toko" class="field">
+      <button class="btn btn-primary">Cari</button>
+    </form>
+    <div class="toko-list">
+    {% for t in toko %}
+      <div class="toko-row">
+        <form method="post" action="/toko/{{ t.id }}?q={{ q|urlencode }}&page={{ page }}" class="toko-edit-form">
+          <input name="kode" value="{{ t.kode }}" maxlength="20" required aria-label="Kode toko" class="field mono toko-kode-input">
+          <input name="nama" value="{{ t.nama }}" maxlength="150" required aria-label="Nama toko" class="field toko-nama-input">
+          <button class="btn">Ubah</button>
+        </form>
+        <div class="toko-status-row">
+          <span class="status-label {% if t.aktif %}status-aktif{% else %}status-nonaktif{% endif %}">
+            {% if t.aktif %}
+              {% include "icons/check_circle.svg" %}
+              <span>Status: Aktif</span>
+            {% else %}
+              <span>Status: Nonaktif</span>
+            {% endif %}
+          </span>
+          <form method="post" action="/toko/{{ t.id }}/toggle?q={{ q|urlencode }}&page={{ page }}"><button class="btn">{% if t.aktif %}Nonaktifkan{% else %}Aktifkan{% endif %}</button></form>
+        </div>
+      </div>
+    {% else %}
+      <p class="sub" style="padding: 16px 0;">{% if q.is_empty() %}Belum ada toko. Isi dulu lewat form tambah toko.{% else %}Toko tidak ditemukan.{% endif %}</p>
+    {% endfor %}
+    </div>
+    <nav aria-label="Paginasi toko" class="pagination-bar">
+      <div class="pagination-actions">
+      {% if page > 1 %}<a class="btn" href="/toko?q={{ q|urlencode }}&page=1">« Awal</a><a class="btn" href="/toko?q={{ q|urlencode }}&page={{ page - 1 }}">← Sebelumnya</a>{% endif %}
+      {% if page < pages %}<a class="btn" href="/toko?q={{ q|urlencode }}&page={{ page + 1 }}">Berikutnya →</a><a class="btn" href="/toko?q={{ q|urlencode }}&page={{ pages }}">Akhir »</a>{% endif %}
+      </div>
+    </nav>
+  </article>
+</div>
+{% endblock %}

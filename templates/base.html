@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kurang Kirim</title>
+<link rel="stylesheet" href="/style.css?v=8">
+</head>
+<body>
+<header class="app-header">
+  <div class="header-inner">
+    <a href="/" class="brand-link">
+      <span class="brand-mark">{% include "icons/inventory_2.svg" %}</span>
+      <span class="brand-title">Kurang Kirim</span>
+    </a>
+    <nav aria-label="Navigasi utama" class="segmented-nav">
+      <a href="/" class="nav {% block n1 %}{% endblock %}"><span class="nav-icon">{% include "icons/add_box.svg" %}</span>Input</a>
+      <a href="/riwayat" class="nav {% block n2 %}{% endblock %}"><span class="nav-icon">{% include "icons/history.svg" %}</span>Riwayat</a>
+      <a href="/toko" class="nav {% block n3 %}{% endblock %}"><span class="nav-icon">{% include "icons/storefront.svg" %}</span>Master Toko</a>
+    </nav>
+  </div>
+</header>
+<main class="app-main">
+{% if !msg.is_empty() %}<div role="status" class="alert alert-success">{% include "icons/check_circle.svg" %}<span>{{ msg }}</span></div>{% endif %}
+{% if !err.is_empty() %}<div role="alert" class="alert alert-error">{% include "icons/error.svg" %}<span>{{ err }}</span></div>{% endif %}
+{% block content %}{% endblock %}
+</main>
+<script src="/datepicker.js?v=3"></script>
+</body>
+</html>

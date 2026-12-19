@@ -1,0 +1,17 @@
+/target
+.env
+/uploads
+migrasi-data-lama.zip
+ui-update.zip
+tidak-ketemu.txt
+impor_data_lama.sql
+salin-lampiran.sh
+kurang-kirim2.zip
+data-lama.sql
+*.zip
+sebelum-impor.sql
+daftar-lampiran.tsv
+*.bak
+*.sql
+!schema.sql
+*.tsv

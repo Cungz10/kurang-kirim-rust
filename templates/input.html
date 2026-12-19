@@ -1,0 +1,260 @@
+{% extends "base.html" %}
+{% block n1 %}nav-on{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1 class="h1">Input Surat Jalan Baru</h1>
+    <p class="sub">Lengkapi informasi toko, tanggal, nomor surat jalan, dan unggah lampiran dokumen berita acara.</p>
+  </div>
+</section>
+<form id="f" method="post" action="/sj" enctype="multipart/form-data" class="grid-12">
+  <article id="toko-card" class="card lg-span-7">
+    <div class="card-head">
+      <h2 class="h2">Informasi Pengiriman</h2>
+      <p class="sub">Pastikan kode toko dan nomor surat jalan sesuai dengan dokumen fisik.</p>
+    </div>
+    <div class="lbl">Pilih Toko *
+      <div id="toko-combobox" class="combobox" data-open="false">
+        <div class="input-wrap">
+          <span class="input-icon">{% include "icons/search.svg" %}</span>
+          <input
+            id="cari"
+            type="text"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded="false"
+            aria-controls="daftar"
+            placeholder="— Cari &amp; Pilih Toko —"
+            autocomplete="off"
+            required
+            class="field field-combobox"
+          >
+          <button type="button" id="toko-toggle" class="combobox-toggle" aria-label="Tampilkan daftar toko" tabindex="-1">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
+        </div>
+        <div id="daftar" role="listbox" aria-label="Daftar toko" class="glass-dropdown hidden">
+          {% for t in toko %}
+          <button
+            type="button"
+            role="option"
+            aria-selected="false"
+            class="glass-option"
+            data-id="{{ t.id }}"
+            data-value="{{ t.kode }} - {{ t.nama }}"
+            data-search="{{ t.kode|lower }} {{ t.nama|lower }}"
+          >
+            <span class="glass-option-main">
+              <span class="glass-option-code">{{ t.kode }}</span>
+              <span class="glass-option-sep" aria-hidden="true">·</span>
+              <span class="glass-option-name">{{ t.nama }}</span>
+            </span>
+            <span class="glass-option-check" aria-hidden="true">✓</span>
+          </button>
+          {% endfor %}
+          <div id="toko-kosong" class="glass-dropdown-empty hidden">Toko tidak ditemukan</div>
+        </div>
+      </div>
+      <span class="hint">Ketik kode atau nama toko, atau klik untuk memilih dari daftar.</span>
+    </div>
+    <input type="hidden" name="toko_id" id="toko_id">
+    <div class="grid-2">
+      <div class="lbl">Tanggal Kirim *
+        {% let dp_name = "tanggal" %}{% let dp_value = today.as_str() %}{% let dp_default = today.as_str() %}{% let dp_required = true %}{% let dp_label = "Tanggal Kirim" %}{% let dp_ph = "Pilih tanggal" %}{% include "datepicker.html" %}
+      </div>
+      <label class="lbl">Nomor Surat Jalan *<input name="nomor" placeholder="Contoh: SJ-2026-001" maxlength="60" required class="field mono"></label>
+    </div>
+  </article>
+  <article class="card lg-span-5">
+    <div class="card-head">
+      <h2 class="h2">Lampiran File *</h2>
+      <p class="sub">Unggah pindaian atau foto Berita Acara (BA) kurang kirim.</p>
+    </div>
+    <label id="drop" class="dropzone">
+      <input type="file" id="file" name="lampiran" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx" required class="sr-only">
+      <span class="dropzone-badge">{% include "icons/upload_file.svg" %}</span>
+      <strong class="dropzone-title">Pilih dokumen atau tarik file ke sini</strong>
+      <span id="nama" class="sub break-all">Tidak ada file yang dipilih</span>
+      <span class="dropzone-formats">PDF, JPG, PNG, DOC, DOCX, XLS, XLSX · Maks. 10MB</span>
+    </label>
+    <div id="pratinjau" class="hidden preview-bar">
+      <div class="preview-meta">
+        <img id="thumb" alt="Pratinjau lampiran" class="hidden preview-thumb">
+        <span id="ikon" style="color: var(--accent)">{% include "icons/description.svg" %}</span>
+        <span id="ukuran" class="mono meta-text"></span>
+      </div>
+      <button type="button" id="buang" class="btn btn-icon-only" aria-label="Hapus lampiran">{% include "icons/close.svg" %}</button>
+    </div>
+    <div id="galat" role="alert" class="hidden alert alert-error">Ukuran file melebihi batas maksimal 10MB.</div>
+    <div class="alert alert-info">{% include "icons/info.svg" %}<span>Pastikan nomor surat jalan dan tanda tangan penerima terlihat jelas pada lampiran sebelum disimpan.</span></div>
+  </article>
+  <div class="card card-actions lg-span-12">
+    <button type="reset" class="btn">Reset Form</button>
+    <button id="simpan" class="btn btn-primary">{% include "icons/save.svg" %}<span id="teks">Simpan Surat Jalan</span></button>
+  </div>
+</form>
+<script>
+const $ = id => document.getElementById(id);
+const cari = $('cari'), file = $('file'), drop = $('drop');
+const combobox = $('toko-combobox'), daftar = $('daftar');
+const options = [...daftar.querySelectorAll('.glass-option')];
+const kosong = $('toko-kosong');
+let activeIdx = -1;
+
+// Portal dropdown menu to document.body so it floats above all glass cards
+document.body.appendChild(daftar);
+
+function visibleOptions() {
+  return options.filter(o => !o.classList.contains('hidden'));
+}
+
+function positionDropdown() {
+  if (combobox.dataset.open !== 'true') return;
+  const rect = cari.getBoundingClientRect();
+  daftar.style.left = `${rect.left}px`;
+  daftar.style.top = `${rect.bottom + 8}px`;
+  daftar.style.width = `${rect.width}px`;
+}
+
+function setActive(idx) {
+  const vis = visibleOptions();
+  options.forEach(o => o.classList.remove('is-active'));
+  if (!vis.length) { activeIdx = -1; return; }
+  activeIdx = (idx + vis.length) % vis.length;
+  vis[activeIdx].classList.add('is-active');
+  vis[activeIdx].scrollIntoView({ block: 'nearest' });
+}
+
+function filterOptions(showAll) {
+  const q = showAll ? '' : cari.value.trim().toLowerCase();
+  let visibleCount = 0;
+  options.forEach(o => {
+    const match = !q || o.dataset.search.includes(q);
+    o.classList.toggle('hidden', !match);
+    if (match) visibleCount++;
+  });
+  kosong.classList.toggle('hidden', visibleCount > 0);
+  activeIdx = -1;
+}
+
+function openDropdown(showAll = false) {
+  filterOptions(showAll);
+  daftar.classList.remove('hidden');
+  combobox.dataset.open = 'true';
+  cari.setAttribute('aria-expanded', 'true');
+  positionDropdown();
+}
+
+function closeDropdown() {
+  daftar.classList.add('hidden');
+  combobox.dataset.open = 'false';
+  cari.setAttribute('aria-expanded', 'false');
+  options.forEach(o => o.classList.remove('is-active'));
+  activeIdx = -1;
+}
+
+function syncSelectedState(selectedId) {
+  options.forEach(o => {
+    const selected = o.dataset.id === selectedId;
+    o.classList.toggle('is-selected', selected);
+    o.setAttribute('aria-selected', selected ? 'true' : 'false');
+  });
+}
+
+function selectOption(opt) {
+  cari.value = opt.dataset.value;
+  $('toko_id').value = opt.dataset.id;
+  cari.setCustomValidity('');
+  syncSelectedState(opt.dataset.id);
+  closeDropdown();
+}
+
+function pilih() {
+  const o = options.find(opt => opt.dataset.value === cari.value);
+  $('toko_id').value = o ? o.dataset.id : '';
+  cari.setCustomValidity(o ? '' : 'Pilih toko dari daftar');
+  syncSelectedState(o ? o.dataset.id : '');
+}
+
+cari.addEventListener('focus', () => {
+  const exact = options.some(o => o.dataset.value === cari.value);
+  openDropdown(exact);
+});
+
+cari.addEventListener('click', () => {
+  if (combobox.dataset.open !== 'true') {
+    const exact = options.some(o => o.dataset.value === cari.value);
+    openDropdown(exact);
+  }
+});
+
+cari.addEventListener('input', () => {
+  pilih();
+  openDropdown(false);
+});
+
+cari.addEventListener('keydown', ev => {
+  const isOpen = combobox.dataset.open === 'true';
+  const vis = visibleOptions();
+  if (ev.key === 'ArrowDown') {
+    ev.preventDefault();
+    if (!isOpen) openDropdown(true);
+    setActive(activeIdx + 1);
+  } else if (ev.key === 'ArrowUp') {
+    ev.preventDefault();
+    if (!isOpen) openDropdown(true);
+    setActive(activeIdx <= 0 ? vis.length - 1 : activeIdx - 1);
+  } else if (ev.key === 'Enter' && isOpen) {
+    if (activeIdx >= 0 && vis[activeIdx]) {
+      ev.preventDefault();
+      selectOption(vis[activeIdx]);
+    } else if (vis.length === 1) {
+      ev.preventDefault();
+      selectOption(vis[0]);
+    }
+  } else if (ev.key === 'Escape' && isOpen) {
+    ev.preventDefault();
+    closeDropdown();
+  }
+});
+
+$('toko-toggle').addEventListener('click', () => {
+  if (combobox.dataset.open === 'true') {
+    closeDropdown();
+  } else {
+    cari.focus();
+    openDropdown(true);
+  }
+});
+
+options.forEach(opt => opt.addEventListener('click', () => selectOption(opt)));
+
+document.addEventListener('click', ev => {
+  if (!combobox.contains(ev.target) && !daftar.contains(ev.target)) closeDropdown();
+});
+
+window.addEventListener('resize', positionDropdown);
+window.addEventListener('scroll', positionDropdown, true);
+
+function cek() {
+  const f = file.files[0], besar = !!f && f.size > 10 * 1024 * 1024;
+  const gambar = !!f && f.type.startsWith('image/');
+  $('nama').textContent = f ? f.name : 'Tidak ada file yang dipilih';
+  $('ukuran').textContent = f ? (f.size / 1048576).toFixed(2) + ' MB' : '';
+  $('pratinjau').classList.toggle('hidden', !f);
+  if ($('thumb').src) URL.revokeObjectURL($('thumb').src);
+  if (gambar) $('thumb').src = URL.createObjectURL(f);
+  $('thumb').classList.toggle('hidden', !gambar);
+  $('ikon').classList.toggle('hidden', gambar);
+  $('galat').classList.toggle('hidden', !besar);
+  file.setCustomValidity(besar ? 'Ukuran file maksimal 10MB' : '');
+}
+file.addEventListener('change', cek);
+$('buang').addEventListener('click', () => { file.value = ''; cek(); });
+['dragenter','dragover'].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.add('dropzone-active'); }));
+['dragleave','drop'].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.remove('dropzone-active'); }));
+drop.addEventListener('drop', ev => { if (ev.dataTransfer.files.length) { file.files = ev.dataTransfer.files; cek(); } });
+$('f').addEventListener('reset', () => setTimeout(() => { cek(); pilih(); cari.setCustomValidity(''); closeDropdown(); }));
+$('f').addEventListener('submit', () => { $('simpan').disabled = true; $('teks').textContent = 'Menyimpan…'; });
+</script>
+{% endblock %}

@@ -1,0 +1,23 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: mysql://kurang_rust:${DB_PASSWORD}@mariadb:3306/kurang_kirim1
+      BIND_ADDR: 0.0.0.0:8080
+      UPLOAD_DIR: /app/uploads
+      TZ: Asia/Jakarta
+    ports:
+      - "${APP_PORT:-8006}:8080"
+    volumes:
+      - uploads:/app/uploads
+    networks:
+      - default
+      - database-tools_default
+
+volumes:
+  uploads:
+
+networks:
+  database-tools_default:
+    external: true
