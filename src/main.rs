@@ -9,7 +9,8 @@ use axum::{
 use chrono::NaiveDate;
 use serde::Deserialize;
 use sqlx::{mysql::MySqlPoolOptions, FromRow, MySqlPool};
-use std::path::PathBuf;
+
+mod storage;
 
 const MAX_FILE: usize = 10 * 1024 * 1024;
 const PER_PAGE: i64 = 25;
@@ -17,7 +18,7 @@ const PER_PAGE: i64 = 25;
 #[derive(Clone)]
 struct App {
     db: MySqlPool,
-    uploads: PathBuf,
+    store: storage::Store,
 }
 
 struct AppError(StatusCode, String);
@@ -180,8 +181,7 @@ async fn simpan_sj(State(app): State<App>, mut mp: Multipart) -> Res<Redirect> {
     let Some(ext) = ext_valid(&asli, &data) else { return gagal("tipe") };
 
     let simpan = format!("{}.{ext}", uuid::Uuid::new_v4().simple());
-    let path = app.uploads.join(&simpan);
-    tokio::fs::write(&path, &data).await?;
+    storage::simpan(&app.store, &simpan, data).await?;
     let asli: String = asli.chars().take(250).collect();
     let hasil = sqlx::query(
         "INSERT INTO surat_jalan (toko_id, tanggal_kirim, nomor, file_simpan, file_asli) VALUES (?,?,?,?,?)",
@@ -194,7 +194,7 @@ async fn simpan_sj(State(app): State<App>, mut mp: Multipart) -> Res<Redirect> {
     .execute(&app.db)
     .await;
     if let Err(e) = hasil {
-        let _ = tokio::fs::remove_file(&path).await;
+        storage::hapus(&app.store, &simpan).await;
         if dup(&e) {
             return gagal("duplikat");
         }
@@ -279,7 +279,11 @@ async fn lampiran(State(app): State<App>, Path(id): Path<i64>) -> Res<Response> 
             .await?;
     let tidak_ada = || AppError(StatusCode::NOT_FOUND, "File tidak ditemukan".into());
     let (simpan, nomor) = row.ok_or_else(tidak_ada)?;
-    let data = tokio::fs::read(app.uploads.join(&simpan)).await.map_err(|_| tidak_ada())?;
+    let data = match storage::baca(&app.store, &simpan).await {
+        Ok(d) => d,
+        Err(object_store::Error::NotFound { .. }) => return Err(tidak_ada()),
+        Err(e) => return Err(e.into()),
+    };
     let ext = simpan.rsplit('.').next().unwrap_or("");
     let (mime, mode) = match ext {
         "pdf" => ("application/pdf", "inline"),
@@ -309,7 +313,7 @@ async fn hapus_sj(State(app): State<App>, Path(id): Path<i64>) -> Res<Redirect> 
         .await?;
     if let Some(file) = file {
         sqlx::query("DELETE FROM surat_jalan WHERE id = ?").bind(id).execute(&app.db).await?;
-        let _ = tokio::fs::remove_file(app.uploads.join(file)).await;
+        storage::hapus(&app.store, &file).await;
     }
     Ok(Redirect::to("/riwayat?ok=hapus"))
 }
@@ -458,8 +462,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .connect(&std::env::var("DATABASE_URL").map_err(|_| "DATABASE_URL belum diisi di .env")?)
         .await?;
     sqlx::raw_sql(include_str!("../schema.sql")).execute(&db).await?;
-    let uploads = PathBuf::from(env("UPLOAD_DIR", "uploads"));
-    tokio::fs::create_dir_all(&uploads).await?;
+    let store = storage::dari_env(&env).await?;
+    println!("Penyimpanan lampiran: {}", env("STORAGE", "local"));
 
     let router = Router::new()
         .route("/", get(input_page))
@@ -474,7 +478,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/fonts/{nama}", get(font))
         .route("/datepicker.js", get(datepicker))
         .layer(DefaultBodyLimit::max(MAX_FILE + 64 * 1024))
-        .with_state(App { db, uploads });
+        .with_state(App { db, store });
 
     let addr = env("BIND_ADDR", "0.0.0.0:8080");
     let listener = tokio::net::TcpListener::bind(&addr).await?;
