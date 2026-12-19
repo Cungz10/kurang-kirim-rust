@@ -3,7 +3,8 @@
 //! Dipilih lewat env:
 //!   STORAGE=local (default)  -> folder UPLOAD_DIR
 //!   STORAGE=r2               -> bucket R2 (R2_ACCOUNT_ID, R2_BUCKET,
-//!                               R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY)
+//!                               R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY;
+//!                               R2_PREFIX opsional = folder di dalam bucket)
 //!
 //! Nama objek = isi kolom `file_simpan`, jadi file lama dari folder uploads
 //! bisa disalin ke bucket apa adanya tanpa mengubah database.
@@ -13,6 +14,7 @@ use std::sync::Arc;
 use axum::body::Bytes;
 use object_store::{
     ObjectStore, ObjectStoreExt, PutPayload, aws::AmazonS3Builder, local::LocalFileSystem, path::Path,
+    prefix::PrefixStore,
 };
 
 pub type Store = Arc<dyn ObjectStore>;
@@ -43,7 +45,9 @@ pub async fn dari_env(env: &dyn Fn(&str, &str) -> String) -> Result<Store, Box<d
                 .with_access_key_id(wajib("R2_ACCESS_KEY_ID")?)
                 .with_secret_access_key(wajib("R2_SECRET_ACCESS_KEY")?)
                 .build()?;
-            Ok(Arc::new(s3))
+            // R2_PREFIX (opsional): semua objek ditaruh di folder itu di dalam bucket.
+            let awalan = env("R2_PREFIX", "").trim().trim_matches('/').to_string();
+            if awalan.is_empty() { Ok(Arc::new(s3)) } else { Ok(Arc::new(PrefixStore::new(s3, awalan))) }
         }
         lain => Err(format!("STORAGE={lain} tidak dikenal (pakai local atau r2)").into()),
     }
@@ -110,6 +114,33 @@ mod tests {
         ]));
         let store = dari_env(&env).await.unwrap();
         putaran(&store).await;
+    }
+
+    #[tokio::test]
+    async fn s3_emulator_dengan_awalan() {
+        let (Ok(endpoint), Ok(bucket)) = (std::env::var("S3_TEST_ENDPOINT"), std::env::var("S3_TEST_BUCKET")) else {
+            eprintln!("dilewati: S3_TEST_ENDPOINT / S3_TEST_BUCKET belum diisi");
+            return;
+        };
+        let awalan = format!("lampiran/uji-{}", uuid::Uuid::new_v4().simple());
+        let dasar = HashMap::from([
+            ("STORAGE", "r2".to_string()),
+            ("R2_ENDPOINT", endpoint),
+            ("R2_BUCKET", bucket),
+            ("R2_ACCESS_KEY_ID", "uji".to_string()),
+            ("R2_SECRET_ACCESS_KEY", "uji-rahasia".to_string()),
+        ]);
+        let mut dengan = dasar.clone();
+        dengan.insert("R2_PREFIX", format!("/{awalan}/")); // garis miring di tepi dibersihkan
+        let store = dari_env(&env_dari(dengan)).await.unwrap();
+        putaran(&store).await;
+
+        // objeknya harus benar-benar berada di bawah awalan itu
+        let polos = dari_env(&env_dari(dasar)).await.unwrap();
+        let nama = format!("{}.pdf", uuid::Uuid::new_v4().simple());
+        simpan(&store, &nama, Bytes::from_static(b"%PDF-x")).await.unwrap();
+        assert!(baca(&polos, &format!("{awalan}/{nama}")).await.is_ok());
+        hapus(&store, &nama).await;
     }
 
     #[tokio::test]
