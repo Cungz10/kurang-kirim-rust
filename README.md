@@ -26,7 +26,8 @@
 
 ## Lampiran di Cloudflare R2 (opsional)
 Default-nya lampiran disimpan di folder `uploads`. Untuk pindah ke R2, isi di `.env`:
-`STORAGE=r2`, `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`.
+`STORAGE=r2`, `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`
+(dan `R2_PREFIX` kalau lampiran harus masuk ke folder tertentu di dalam bucket).
 - Bucket harus private; file disajikan lewat aplikasi (`/sj/{id}/file`).
 - Nama objek di bucket = nilai kolom `file_simpan`, jadi file lama cukup disalin
   apa adanya (mis. `rclone copy <folder uploads> r2:<bucket>`), database tidak berubah.
