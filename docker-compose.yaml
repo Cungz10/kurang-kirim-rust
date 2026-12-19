@@ -6,6 +6,11 @@ services:
       DATABASE_URL: mysql://kurang_rust:${DB_PASSWORD}@mariadb:3306/kurang_kirim1
       BIND_ADDR: 0.0.0.0:8080
       UPLOAD_DIR: /app/uploads
+      STORAGE: ${STORAGE:-local}
+      R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:-}
+      R2_BUCKET: ${R2_BUCKET:-}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
       TZ: Asia/Jakarta
     ports:
       - "${APP_PORT:-8006}:8080"
