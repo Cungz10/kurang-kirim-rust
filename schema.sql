@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS surat_jalan (
   nomor VARCHAR(60) NOT NULL UNIQUE,
   file_simpan VARCHAR(60) NOT NULL,
   file_asli VARCHAR(255) NOT NULL,
+  storage VARCHAR(8) NOT NULL DEFAULT 'r2',
   dibuat TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX (tanggal_kirim),
   FOREIGN KEY (toko_id) REFERENCES toko(id)
