@@ -18,7 +18,7 @@ const PER_PAGE: i64 = 25;
 #[derive(Clone)]
 struct App {
     db: MySqlPool,
-    store: storage::Store,
+    store: storage::Stores,
 }
 
 struct AppError(StatusCode, String);
@@ -181,20 +181,21 @@ async fn simpan_sj(State(app): State<App>, mut mp: Multipart) -> Res<Redirect> {
     let Some(ext) = ext_valid(&asli, &data) else { return gagal("tipe") };
 
     let simpan = format!("{}.{ext}", uuid::Uuid::new_v4().simple());
-    storage::simpan(&app.store, &simpan, data).await?;
+    let backend = app.store.simpan(&simpan, data).await?;
     let asli: String = asli.chars().take(250).collect();
     let hasil = sqlx::query(
-        "INSERT INTO surat_jalan (toko_id, tanggal_kirim, nomor, file_simpan, file_asli) VALUES (?,?,?,?,?)",
+        "INSERT INTO surat_jalan (toko_id, tanggal_kirim, nomor, file_simpan, file_asli, storage) VALUES (?,?,?,?,?,?)",
     )
     .bind(toko_id)
     .bind(tanggal)
     .bind(&nomor)
     .bind(&simpan)
     .bind(&asli)
+    .bind(backend)
     .execute(&app.db)
     .await;
     if let Err(e) = hasil {
-        storage::hapus(&app.store, &simpan).await;
+        app.store.hapus(backend, &simpan).await;
         if dup(&e) {
             return gagal("duplikat");
         }
@@ -272,14 +273,14 @@ async fn riwayat(State(app): State<App>, Query(f): Query<Filter>) -> Res<Html<St
 }
 
 async fn lampiran(State(app): State<App>, Path(id): Path<i64>) -> Res<Response> {
-    let row: Option<(String, String)> =
-        sqlx::query_as("SELECT file_simpan, nomor FROM surat_jalan WHERE id = ?")
+    let row: Option<(String, String, String)> =
+        sqlx::query_as("SELECT file_simpan, nomor, storage FROM surat_jalan WHERE id = ?")
             .bind(id)
             .fetch_optional(&app.db)
             .await?;
     let tidak_ada = || AppError(StatusCode::NOT_FOUND, "File tidak ditemukan".into());
-    let (simpan, nomor) = row.ok_or_else(tidak_ada)?;
-    let data = match storage::baca(&app.store, &simpan).await {
+    let (simpan, nomor, backend) = row.ok_or_else(tidak_ada)?;
+    let data = match app.store.baca(&backend, &simpan).await {
         Ok(d) => d,
         Err(object_store::Error::NotFound { .. }) => return Err(tidak_ada()),
         Err(e) => return Err(e.into()),
@@ -307,13 +308,14 @@ async fn lampiran(State(app): State<App>, Path(id): Path<i64>) -> Res<Response> 
 }
 
 async fn hapus_sj(State(app): State<App>, Path(id): Path<i64>) -> Res<Redirect> {
-    let file: Option<String> = sqlx::query_scalar("SELECT file_simpan FROM surat_jalan WHERE id = ?")
-        .bind(id)
-        .fetch_optional(&app.db)
-        .await?;
-    if let Some(file) = file {
+    let baris: Option<(String, String)> =
+        sqlx::query_as("SELECT file_simpan, storage FROM surat_jalan WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&app.db)
+            .await?;
+    if let Some((file, backend)) = baris {
         sqlx::query("DELETE FROM surat_jalan WHERE id = ?").bind(id).execute(&app.db).await?;
-        storage::hapus(&app.store, &file).await;
+        app.store.hapus(&backend, &file).await;
     }
     Ok(Redirect::to("/riwayat?ok=hapus"))
 }
@@ -453,6 +455,31 @@ async fn font(Path(nama): Path<String>) -> Response {
     ([(header::CONTENT_TYPE, "font/woff2")], data).into_response()
 }
 
+/// Migrasi database lama: tambah kolom `storage` (backend tempat file disimpan).
+/// Baris lama diberi 'r2' (default) karena sebelumnya semua lampiran ada di R2;
+/// instalasi satu-backend tetap bisa membacanya (lihat storage::Stores::ambil).
+/// MySQL 8.4 tidak punya ADD COLUMN IF NOT EXISTS, jadi cek dulu lewat information_schema.
+async fn tambah_kolom_storage(db: &sqlx::MySqlPool) -> Result<(), sqlx::Error> {
+    let cek = "SELECT COUNT(*) FROM information_schema.COLUMNS \
+               WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'surat_jalan' AND COLUMN_NAME = 'storage'";
+    let ada: i64 = sqlx::query_scalar(cek).fetch_one(db).await?;
+    if ada > 0 {
+        return Ok(());
+    }
+    let hasil =
+        sqlx::query("ALTER TABLE surat_jalan ADD COLUMN storage VARCHAR(8) NOT NULL DEFAULT 'r2'")
+            .execute(db)
+            .await;
+    if let Err(e) = hasil {
+        // mungkin instance lain menambahkannya bersamaan; cek ulang sebelum menyerah
+        let ada: i64 = sqlx::query_scalar(cek).fetch_one(db).await?;
+        if ada == 0 {
+            return Err(e);
+        }
+    }
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     dotenvy::dotenv().ok();
@@ -462,8 +489,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .connect(&std::env::var("DATABASE_URL").map_err(|_| "DATABASE_URL belum diisi di .env")?)
         .await?;
     sqlx::raw_sql(include_str!("../schema.sql")).execute(&db).await?;
+    tambah_kolom_storage(&db).await?;
     let store = storage::dari_env(&env).await?;
-    println!("Penyimpanan lampiran: {}", env("STORAGE", "local"));
+    println!(
+        "Penyimpanan lampiran: upload baru -> {} (backend aktif: {})",
+        store.nama_baru(),
+        store.tersedia()
+    );
 
     let router = Router::new()
         .route("/", get(input_page))
