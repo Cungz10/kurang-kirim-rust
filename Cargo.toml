@@ -11,6 +11,6 @@ dotenvy = "0.15.7"
 object_store = { version = "0.14.3", features = ["aws"] }
 rust_xlsxwriter = "0.107.0"
 serde = { version = "1.0.229", features = ["derive"] }
-sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "mysql", "chrono", "macros"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "mysql", "mysql-rsa", "chrono", "macros"] }
 tokio = { version = "1.54.1", features = ["full"] }
 uuid = { version = "1.29.3", features = ["v4"] }
