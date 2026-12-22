@@ -9,6 +9,7 @@ axum = { version = "0.8.9", features = ["multipart"] }
 chrono = "0.4.45"
 dotenvy = "0.15.7"
 object_store = { version = "0.14.3", features = ["aws"] }
+rust_xlsxwriter = "0.107.0"
 serde = { version = "1.0.229", features = ["derive"] }
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "mysql", "chrono", "macros"] }
 tokio = { version = "1.54.1", features = ["full"] }

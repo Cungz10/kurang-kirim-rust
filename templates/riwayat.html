@@ -18,6 +18,7 @@
       {% let dp_name = "sampai" %}{% let dp_value = sampai.as_str() %}{% let dp_default = "" %}{% let dp_required = false %}{% let dp_label = "Sampai Tanggal" %}{% let dp_ph = "Semua tanggal" %}{% include "datepicker.html" %}
     </div>
     <button class="btn btn-primary">Cari</button>
+    <a class="btn" href="/riwayat/export.xlsx?q={{ q|urlencode }}&dari={{ dari|urlencode }}&sampai={{ sampai|urlencode }}">Unduh Excel</a>
   </form>
 </section>
 <div class="table-shell">
