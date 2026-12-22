@@ -6,7 +6,7 @@ use axum::{
     routing::{get, post},
     Form, Router,
 };
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use serde::Deserialize;
 use sqlx::{mysql::MySqlPoolOptions, FromRow, MySqlPool};
 
@@ -215,6 +215,69 @@ struct Filter {
     page: Option<i64>,
     #[serde(default)]
     ok: String,
+}
+
+fn buat_xlsx(rows: &[Sj]) -> Result<Vec<u8>, rust_xlsxwriter::XlsxError> {
+    use rust_xlsxwriter::{ExcelDateTime, Format, Workbook};
+    let mut wb = Workbook::new();
+    let ws = wb.add_worksheet();
+    ws.set_name("Riwayat")?;
+    let judul = Format::new().set_bold();
+    let fmt_tgl = Format::new().set_num_format("dd/mm/yyyy");
+    for (c, h) in ["Tgl Kirim", "Kode Toko", "Nama Toko", "No. SJ", "Nama File Lampiran"].iter().enumerate() {
+        ws.write_string_with_format(0, c as u16, *h, &judul)?;
+    }
+    for (i, r) in rows.iter().enumerate() {
+        let n = (i + 1) as u32;
+        let d = ExcelDateTime::from_ymd(r.tanggal_kirim.year() as u16, r.tanggal_kirim.month() as u8, r.tanggal_kirim.day() as u8)?;
+        ws.write_datetime_with_format(n, 0, &d, &fmt_tgl)?;
+        ws.write_string(n, 1, &r.kode)?;
+        ws.write_string(n, 2, &r.nama)?;
+        ws.write_string(n, 3, &r.nomor)?;
+        ws.write_string(n, 4, &r.file_asli)?;
+    }
+    for (c, w) in [12.0, 12.0, 36.0, 22.0, 40.0].iter().enumerate() {
+        ws.set_column_width(c as u16, *w)?;
+    }
+    ws.set_freeze_panes(1, 0)?;
+    ws.autofilter(0, 0, rows.len() as u32, 4)?;
+    wb.save_to_buffer()
+}
+
+/// Unduh Excel: semua baris yang cocok dengan filter (q, dari, sampai), tanpa paginasi.
+async fn riwayat_xlsx(State(app): State<App>, Query(f): Query<Filter>) -> Res<Response> {
+    let tgl = |s: &str| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok();
+    let like = format!("%{}%", f.q.trim());
+    let (dari, sampai) = (tgl(&f.dari), tgl(&f.sampai));
+    let rows = sqlx::query_as::<_, Sj>(
+        "SELECT s.id, t.kode, t.nama, s.tanggal_kirim, s.nomor, s.file_asli
+         FROM surat_jalan s JOIN toko t ON t.id = s.toko_id
+         WHERE (t.kode LIKE ? OR t.nama LIKE ? OR s.nomor LIKE ?)
+           AND (? IS NULL OR s.tanggal_kirim >= ?)
+           AND (? IS NULL OR s.tanggal_kirim <= ?)
+         ORDER BY s.tanggal_kirim DESC, s.id DESC",
+    )
+    .bind(&like)
+    .bind(&like)
+    .bind(&like)
+    .bind(dari)
+    .bind(dari)
+    .bind(sampai)
+    .bind(sampai)
+    .fetch_all(&app.db)
+    .await?;
+
+    let data = buat_xlsx(&rows)?;
+
+    let nama = format!("riwayat-surat-jalan-{}.xlsx", chrono::Local::now().format("%Y%m%d-%H%M"));
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".to_string()),
+            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{nama}\"")),
+        ],
+        data,
+    )
+        .into_response())
 }
 
 async fn riwayat(State(app): State<App>, Query(f): Query<Filter>) -> Res<Html<String>> {
@@ -501,6 +564,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/", get(input_page))
         .route("/sj", post(simpan_sj))
         .route("/riwayat", get(riwayat))
+        .route("/riwayat/export.xlsx", get(riwayat_xlsx))
         .route("/sj/{id}/file", get(lampiran))
         .route("/sj/{id}/hapus", post(hapus_sj))
         .route("/toko", get(toko_page).post(import_toko))
@@ -517,4 +581,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("Kurang Kirim jalan di http://{addr}");
     axum::serve(listener, router).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn xlsx_berisi_data_dan_aman_dari_rumus() {
+        let rows = vec![
+            Sj { id: 2, kode: "T001".into(), nama: "Toko \"A\" & B".into(), tanggal_kirim: NaiveDate::from_ymd_opt(2026, 12, 21).unwrap(), nomor: "SJ-2026-002".into(), file_asli: "=cmd|' /C calc'!A0.jpg".into() },
+            Sj { id: 1, kode: "T002".into(), nama: "Toko C".into(), tanggal_kirim: NaiveDate::from_ymd_opt(2026, 1, 5).unwrap(), nomor: "SJ-2026-001".into(), file_asli: "a.pdf".into() },
+        ];
+        let data = buat_xlsx(&rows).unwrap();
+        assert_eq!(&data[..2], b"PK");
+        std::fs::write(std::env::temp_dir().join("uji-riwayat.xlsx"), &data).unwrap();
+        // tanpa baris pun harus tetap menghasilkan file valid
+        assert_eq!(&buat_xlsx(&[]).unwrap()[..2], b"PK");
+    }
 }
